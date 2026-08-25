@@ -1,3 +1,4 @@
+import logging
 import os
 import random
 import sqlite3
@@ -8,21 +9,39 @@ import telebot
 from dotenv import load_dotenv
 from telebot import apihelper, types
 
+# Настройка логирования
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
+)
+logger = logging.getLogger(__name__)
+
 load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN")
-ALLOWED_GROUP_ID = os.getenv("ALLOWED_GROUP_ID")  # может быть None
+ALLOWED_GROUP_ID = os.getenv("ALLOWED_GROUP_ID")
 DB_PATH = os.getenv("DB_PATH", "parrot.db")
 
 if not TOKEN:
-    print("TOKEN not found in .env")
+    logger.error("TOKEN not found in .env")
     sys.exit(0)
 
 proxy = os.getenv("PROXY") or ""
 if proxy:
-    print("PROXY found in .env")
+    logger.info("PROXY found in .env")
     apihelper.proxy = {"http": proxy, "https": proxy}
 
 bot = telebot.TeleBot(TOKEN)
+
+# Поддерживаемые типы контента, которые можно копировать/пересылать
+SUPPORTED_MEDIA_TYPES = [
+    "photo",
+    "video",
+    "document",
+    "audio",
+    "voice",
+    "sticker",
+    "animation",
+    "video_note",
+]
 
 
 # ---------- Работа с базой данных ----------
@@ -87,50 +106,52 @@ def handle_private(message):
 
 @bot.message_handler(func=lambda message: message.chat.type in ["group", "supergroup"])
 def handle_group(message):
-    print(f"Получено сообщение из чата {message.chat.id}: {message.text}")
-    # Игнорируем сообщения от ботов
-    # Игнорируем команды
-    if message.text and message.text.startswith("/"):
-        return
 
-    chat_id = message.chat.id
+    try:
+        logger.info(f"Получено сообщение из чата {message.chat.id}")
+        chat_id = message.chat.id
 
-    # Если задан конкретный ID группы, проверяем его
-    if ALLOWED_GROUP_ID:
-        try:
-            allowed_id = int(ALLOWED_GROUP_ID)
-        except ValueError:
-            allowed_id = None
-        if allowed_id and chat_id != allowed_id:
+        # Определяем тип контента и сохраняем
+        content_type = message.content_type
+        if content_type == "text":
+            save_message(chat_id, "text", message.text)
+        elif content_type in SUPPORTED_MEDIA_TYPES:
+            # Сохраняем message_id для последующего копирования
+            save_message(chat_id, "media", str(message.message_id))
+        else:
+            # Неподдерживаемый тип (например, новые участники) – игнорируем
+            logger.info(f"Пропущено сообщение типа {content_type}")
             return
 
-    # Сохраняем входящее сообщение в историю
-    if message.text:
-        save_message(chat_id, "text", message.text)
-    else:
-        save_message(chat_id, "media", str(message.message_id))
-
-    # С шансом 50% отправляем случайное сообщение из истории
-    if random.random() < 0.67:
-        row = get_random_message(chat_id)
-        if row:
-            msg_type, content = row
-            if msg_type == "text":
-                bot.send_message(chat_id, content)
-            else:
-                try:
-                    bot.copy_message(chat_id, chat_id, int(content))
-                except Exception as e:
-                    print(f"Не удалось скопировать медиа: {e}")
+        # С шансом 50% отправляем случайное сообщение из истории
+        if random.random() < 0.67:
+            row = get_random_message(chat_id)
+            if row:
+                msg_type, content = row
+                if msg_type == "text":
+                    try:
+                        bot.send_message(chat_id, content)
+                    except Exception as e:
+                        logger.error(f"Ошибка отправки текста: {e}")
+                else:
+                    try:
+                        bot.copy_message(
+                            chat_id=chat_id,
+                            from_chat_id=chat_id,
+                            message_id=int(content),
+                        )
+                    except Exception as e:
+                        logger.error(f"Ошибка копирования медиа: {e}")
+    except Exception as e:
+        logger.error(f"Непредвиденная ошибка в handle_group: {e}", exc_info=True)
 
 
 # ---------- Запуск ----------
 if __name__ == "__main__":
     init_db()
-    print("Бот запущен...")
+    logger.info("Бот запущен...")
     try:
-        # Запускаем с автоматическим перезапуском при сетевых ошибках
         bot.infinity_polling(timeout=10, long_polling_timeout=5)
     except KeyboardInterrupt:
-        print("Бот остановлен вручную")
+        logger.info("Бот остановлен вручную")
         sys.exit(0)
