@@ -81,11 +81,23 @@ def get_random_message(chat_id):
 # ---------- Приветствие ----------
 def send_welcome(chat_id):
     markup = types.InlineKeyboardMarkup()
-    button = types.InlineKeyboardButton(
-        text="Добавить в группу",
+    key0 = types.InlineKeyboardButton(
+        text="Запустить Heart bot", url="https://t.me/eight_of_march_heart_bot"
+    )
+    key1 = types.InlineKeyboardButton(
+        text="Добавить меня в группу",
         url=f"https://t.me/{bot.get_me().username}?startgroup=true",
     )
-    markup.add(button)
+    key2 = types.InlineKeyboardButton(
+        text="Запустить бота Да/Нет", url="https://t.me/DA_HET_bot"
+    )
+    key3 = types.InlineKeyboardButton(
+        text="Новости бота (канал)", url="https://t.me/channel_evoworld"
+    )
+    markup.add(key1)
+    markup.add(key0)
+    markup.add(key2)
+    markup.add(key3)
     bot.send_message(
         chat_id,
         "Привет! Я попугай Гай. Добавь меня в чат и сделай админом, чтобы я мог общаться с тобой и твоими друзьями!",
